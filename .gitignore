@@ -16,12 +16,14 @@
 # next.js
 /.next/
 /out/
-
-# production
 /build
+
+# drizzle
+/drizzle
 
 # misc
 .DS_Store
+Thumbs.db
 *.pem
 
 # debug
@@ -29,12 +31,15 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+*.log
 
-# env files (can opt-in for committing if needed)
+# env files (niemals Secrets committen; Template behalten)
 .env*
+!.env.example
 
-# vercel
+# vercel & neon local state
 .vercel
+.neon
 
 # typescript
 *.tsbuildinfo
