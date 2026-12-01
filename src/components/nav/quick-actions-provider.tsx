@@ -7,6 +7,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
+import { useLiveQuery } from "dexie-react-hooks";
+import { Dumbbell, Play } from "lucide-react";
+import { toast } from "sonner";
 import { WeightCheckinDialog } from "@/components/checkin/weight-checkin-dialog";
 import { QuickAddSheet } from "@/components/nav/quick-add-sheet";
 import { AiMealScannerDialog } from "@/components/nutrition/ai-meal-scanner-dialog";
@@ -16,10 +20,24 @@ import { LogRecipeDialog } from "@/components/nutrition/log-recipe-dialog";
 import { ProductFormDialog } from "@/components/nutrition/product-form-dialog";
 import { ProductSearchDialog } from "@/components/nutrition/product-search-dialog";
 import { RecipeSearchDialog } from "@/components/nutrition/recipe-search-dialog";
-import type { LocalProduct, LocalRecipe } from "@/db/local";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  localDb,
+  type LocalProduct,
+  type LocalRecipe,
+  type LocalWorkoutTemplate,
+} from "@/db/local";
 import type { LoggedVia, MealSlot } from "@/db/schema";
 import { getTodayDateString } from "@/lib/date";
 import { useTodayDate } from "@/lib/use-today";
+import { startStrengthWorkoutInDexie } from "@/lib/workout-actions";
 
 interface ActionTargetOptions {
   date?: string;
@@ -41,6 +59,7 @@ interface QuickActionsContextValue {
   openProductSearch: (options?: ActionTargetOptions) => void;
   openRecipeSearch: (options?: ActionTargetOptions) => void;
   openWeightCheckin: (options?: ActionTargetOptions) => void;
+  openStartWorkout: () => void;
   openLogProduct: (
     product: LocalProduct,
     options?: ActionTargetOptions & {
@@ -58,6 +77,7 @@ const QuickActionsContext = createContext<QuickActionsContextValue>({
   openProductSearch: () => {},
   openRecipeSearch: () => {},
   openWeightCheckin: () => {},
+  openStartWorkout: () => {},
   openLogProduct: () => {},
   openProductForm: () => {},
 });
@@ -68,6 +88,120 @@ function guessCurrentMealSlot(): MealSlot {
   if (hour < 15) return "lunch";
   if (hour < 21) return "dinner";
   return "snack";
+}
+
+function StartWorkoutLauncherDialog({
+  open,
+  onOpenChange,
+  date,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  date: string;
+}) {
+  const router = useRouter();
+  const activeWorkout = useLiveQuery(
+    () =>
+      localDb.workouts
+        .filter((w) => w.deletedAt === null && w.endedAt === null)
+        .first(),
+    [],
+  );
+
+  const templates = useLiveQuery(
+    () =>
+      localDb.workoutTemplates
+        .filter((t) => t.deletedAt === null)
+        .sortBy("sortOrder"),
+    [],
+    [],
+  );
+
+  async function launch(template?: LocalWorkoutTemplate | null) {
+    await startStrengthWorkoutInDexie({ template, date });
+    onOpenChange(false);
+    toast.success(
+      template ? `"${template.name}" gestartet` : "Workout gestartet",
+    );
+    router.push("/training");
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Dumbbell className="size-5 text-emerald-400" />
+            Workout starten
+          </DialogTitle>
+          <DialogDescription>
+            Direkt in den Gym-Mode wechseln.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          {activeWorkout ? (
+            <Button
+              type="button"
+              className="w-full bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
+              onClick={() => {
+                onOpenChange(false);
+                router.push("/training");
+              }}
+            >
+              <Play className="mr-1.5 size-4 fill-current" />
+              Laufendes Workout fortsetzen ({activeWorkout.name})
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                className="w-full bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
+                onClick={() => void launch(null)}
+              >
+                <Play className="mr-1.5 size-4 fill-current" />
+                Leeres Kraft-Workout starten
+              </Button>
+
+              {templates.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase">
+                    Trainingspläne
+                  </p>
+                  <div className="space-y-1.5">
+                    {templates.map((tpl) => (
+                      <Button
+                        key={tpl.id}
+                        type="button"
+                        variant="secondary"
+                        className="w-full justify-between"
+                        onClick={() => void launch(tpl)}
+                      >
+                        <span>{tpl.name}</span>
+                        <Play className="size-3.5 fill-current text-emerald-400" />
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  onOpenChange(false);
+                  router.push("/training");
+                }}
+              >
+                Zur Trainings-Übersicht / Ausdauer
+              </Button>
+            </>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 export function QuickActionsProvider({ children }: { children: ReactNode }) {
@@ -84,6 +218,7 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [recipeSearchOpen, setRecipeSearchOpen] = useState(false);
   const [weightCheckinOpen, setWeightCheckinOpen] = useState(false);
+  const [startWorkoutOpen, setStartWorkoutOpen] = useState(false);
 
   const [logDialogOpen, setLogDialogOpen] = useState(false);
   const [logProductTarget, setLogProductTarget] =
@@ -161,6 +296,10 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
     [applyTarget],
   );
 
+  const openStartWorkout = useCallback(() => {
+    setStartWorkoutOpen(true);
+  }, []);
+
   const openLogProduct = useCallback(
     (
       product: LocalProduct,
@@ -196,6 +335,7 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
         openProductSearch,
         openRecipeSearch,
         openWeightCheckin,
+        openStartWorkout,
         openLogProduct,
         openProductForm,
       }}
@@ -211,11 +351,18 @@ export function QuickActionsProvider({ children }: { children: ReactNode }) {
         onLogProduct={() => openProductSearch()}
         onLogRecipe={() => openRecipeSearch()}
         onWeightCheckin={() => openWeightCheckin()}
+        onStartWorkout={() => openStartWorkout()}
         onCreateProduct={() =>
           openProductForm({
             onSaved: (created) => openLogProduct(created),
           })
         }
+      />
+
+      <StartWorkoutLauncherDialog
+        open={startWorkoutOpen}
+        onOpenChange={setStartWorkoutOpen}
+        date={effectiveDate}
       />
 
       <BarcodeScannerDialog

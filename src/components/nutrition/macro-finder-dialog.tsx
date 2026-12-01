@@ -16,11 +16,11 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  DEFAULT_MACRO_TARGETS,
   localDb,
   type LocalFoodLog,
   type LocalRecipe,
 } from "@/db/local";
+import { computeEffectiveTargets } from "@/lib/calorie-targets";
 import {
   findMacroMatches,
   type MacroFinderFilter,
@@ -62,6 +62,18 @@ export function MacroFinderDialog({
     [],
   );
 
+  const dailyState = useLiveQuery(
+    async () =>
+      date
+        ? localDb.dailyState
+            .where("date")
+            .equals(date)
+            .filter((s) => s.deletedAt === null)
+            .first()
+        : undefined,
+    [date],
+  );
+
   const logs = useLiveQuery(
     () =>
       date
@@ -94,15 +106,15 @@ export function MacroFinderDialog({
   );
 
   const budget = useMemo(() => {
-    const targets = settings?.fixedTargets ?? DEFAULT_MACRO_TARGETS;
+    const { effectiveTargets } = computeEffectiveTargets(settings, dailyState);
     const eaten = sumFoodLogs(logs);
     return {
-      kcal: Math.round(targets.kcal - eaten.kcal),
-      proteinG: Math.round((targets.proteinG - eaten.protein) * 10) / 10,
-      carbsG: Math.round((targets.carbsG - eaten.carbs) * 10) / 10,
-      fatG: Math.round((targets.fatG - eaten.fat) * 10) / 10,
+      kcal: Math.round(effectiveTargets.kcal - eaten.kcal),
+      proteinG: Math.round((effectiveTargets.proteinG - eaten.protein) * 10) / 10,
+      carbsG: Math.round((effectiveTargets.carbsG - eaten.carbs) * 10) / 10,
+      fatG: Math.round((effectiveTargets.fatG - eaten.fat) * 10) / 10,
     };
-  }, [settings, logs]);
+  }, [settings, dailyState, logs]);
 
   const matches = useMemo(
     () =>

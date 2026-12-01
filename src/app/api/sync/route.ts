@@ -7,12 +7,18 @@ import {
   categories,
   dailyCheckins,
   dailyState,
+  exercises,
   foodLogs,
   products,
+  progressPhotos,
   recipeItems,
   recipes,
   shoppingListItems,
   userSettings,
+  workoutSets,
+  workoutTemplateExercises,
+  workoutTemplates,
+  workouts,
   type CalorieMode,
   type CategoryType,
   type DayType,
@@ -21,11 +27,13 @@ import {
   type MacroTargets,
   type MealSlot,
   type Micros,
+  type PhotoPose,
   type ProductSource,
+  type SetType,
 } from "@/db/schema";
 
 // ============================================================================
-// Zod Schemas für Sync-Payloads (10 Tabellen, strikt typisiert ohne `any`)
+// Zod Schemas für Sync-Payloads (alle 16 Tabellen, strikt typisiert ohne `any`)
 // ============================================================================
 
 const isoDateTimeSchema = z
@@ -61,16 +69,22 @@ const calorieModeSchema: z.ZodType<CalorieMode> = z.enum([
 ]);
 
 const dayTypeSchema: z.ZodType<DayType> = z.enum([
-  "training",
   "rest",
+  "strength",
+  "cardio",
+  "match",
+  "training",
   "high_carb",
   "low_carb",
   "refeed",
 ]);
 
 const dayTypeTargetsSchema: z.ZodType<DayTypeTargets> = z.object({
-  training: macroTargetsSchema.optional(),
   rest: macroTargetsSchema.optional(),
+  strength: macroTargetsSchema.optional(),
+  cardio: macroTargetsSchema.optional(),
+  match: macroTargetsSchema.optional(),
+  training: macroTargetsSchema.optional(),
   high_carb: macroTargetsSchema.optional(),
   low_carb: macroTargetsSchema.optional(),
   refeed: macroTargetsSchema.optional(),
@@ -101,6 +115,20 @@ const loggedViaSchema: z.ZodType<LoggedVia> = z.enum([
   "barcode",
   "recipe",
   "ai_scan",
+]);
+
+const photoPoseSchema: z.ZodType<PhotoPose> = z.enum([
+  "front",
+  "side",
+  "back",
+  "other",
+]);
+
+const setTypeSchema: z.ZodType<SetType> = z.enum([
+  "warmup",
+  "working",
+  "dropset",
+  "failure",
 ]);
 
 const syncBaseFields = {
@@ -236,6 +264,72 @@ const dailyCheckinRecordSchema = z.object({
   notes: z.string().nullable(),
 });
 
+const progressPhotoRecordSchema = z.object({
+  ...syncBaseFields,
+  date: localDateSchema,
+  pose: photoPoseSchema,
+  blobPath: z.string().min(1),
+  notes: z.string().nullable(),
+});
+
+const exerciseRecordSchema = z.object({
+  ...syncBaseFields,
+  name: z.string().min(1),
+  muscleGroup: z.string().min(1),
+  equipment: z.string().nullable(),
+  isCompound: z.boolean(),
+  notes: z.string().nullable(),
+  externalId: z.string().nullable(),
+});
+
+const workoutTemplateRecordSchema = z.object({
+  ...syncBaseFields,
+  name: z.string().min(1),
+  description: z.string().nullable(),
+  dayType: dayTypeSchema,
+  sortOrder: z.number().int(),
+});
+
+const workoutTemplateExerciseRecordSchema = z.object({
+  ...syncBaseFields,
+  templateId: z.string().uuid(),
+  exerciseId: z.string().uuid(),
+  sortOrder: z.number().int(),
+  targetSets: z.number().int().positive(),
+  targetRepsMin: z.number().int().positive(),
+  targetRepsMax: z.number().int().positive(),
+  restSeconds: z.number().int().nonnegative(),
+  notes: z.string().nullable(),
+});
+
+const workoutRecordSchema = z.object({
+  ...syncBaseFields,
+  date: localDateSchema,
+  templateId: z.string().uuid().nullable(),
+  name: z.string().min(1),
+  startedAt: isoDateTimeSchema.nullable(),
+  endedAt: isoDateTimeSchema.nullable(),
+  durationMinutes: z.number().int().nullable(),
+  totalVolumeKg: z.number().nullable(),
+  notes: z.string().nullable(),
+  externalId: z.string().nullable(),
+  externalSource: z.string().nullable(),
+});
+
+const workoutSetRecordSchema = z.object({
+  ...syncBaseFields,
+  workoutId: z.string().uuid(),
+  exerciseId: z.string().uuid(),
+  setIndex: z.number().int().nonnegative(),
+  setType: setTypeSchema,
+  weightKg: z.number().nonnegative(),
+  reps: z.number().int().nonnegative(),
+  rpe: z.number().nullable(),
+  rir: z.number().int().nullable(),
+  isCompleted: z.boolean(),
+  notes: z.string().nullable(),
+});
+
 const mutationSchema = z.discriminatedUnion("table", [
   z.object({
     table: z.literal("userSettings"),
@@ -277,6 +371,30 @@ const mutationSchema = z.discriminatedUnion("table", [
     table: z.literal("dailyCheckins"),
     record: dailyCheckinRecordSchema,
   }),
+  z.object({
+    table: z.literal("progressPhotos"),
+    record: progressPhotoRecordSchema,
+  }),
+  z.object({
+    table: z.literal("exercises"),
+    record: exerciseRecordSchema,
+  }),
+  z.object({
+    table: z.literal("workoutTemplates"),
+    record: workoutTemplateRecordSchema,
+  }),
+  z.object({
+    table: z.literal("workoutTemplateExercises"),
+    record: workoutTemplateExerciseRecordSchema,
+  }),
+  z.object({
+    table: z.literal("workouts"),
+    record: workoutRecordSchema,
+  }),
+  z.object({
+    table: z.literal("workoutSets"),
+    record: workoutSetRecordSchema,
+  }),
 ]);
 
 const syncRequestSchema = z.object({
@@ -286,7 +404,7 @@ const syncRequestSchema = z.object({
 
 type SyncMutation = z.infer<typeof mutationSchema>;
 
-// Strikte Foreign-Key-Reihenfolge für den Push
+// Strikte Foreign-Key-Reihenfolge für den Push (alle 16 Tabellen)
 const TABLE_PUSH_ORDER: Record<SyncMutation["table"], number> = {
   userSettings: 1,
   dailyState: 2,
@@ -298,6 +416,12 @@ const TABLE_PUSH_ORDER: Record<SyncMutation["table"], number> = {
   shoppingListItems: 8,
   bodyMetrics: 9,
   dailyCheckins: 10,
+  progressPhotos: 11,
+  exercises: 12,
+  workoutTemplates: 13,
+  workoutTemplateExercises: 14,
+  workouts: 15,
+  workoutSets: 16,
 };
 
 function toDateOrNull(iso: string | null): Date | null {
@@ -677,6 +801,210 @@ async function applyMutation(mutation: SyncMutation): Promise<void> {
         });
       break;
     }
+
+    case "progressPhotos": {
+      const r = mutation.record;
+      await db
+        .insert(progressPhotos)
+        .values({
+          id: r.id,
+          updatedAt: new Date(r.updatedAt),
+          deletedAt: toDateOrNull(r.deletedAt),
+          date: r.date,
+          pose: r.pose,
+          blobPath: r.blobPath,
+          notes: r.notes,
+        })
+        .onConflictDoUpdate({
+          target: progressPhotos.id,
+          set: {
+            updatedAt: sql`excluded.updated_at`,
+            deletedAt: sql`excluded.deleted_at`,
+            date: sql`excluded.date`,
+            pose: sql`excluded.pose`,
+            blobPath: sql`excluded.blob_path`,
+            notes: sql`excluded.notes`,
+          },
+          setWhere: sql`excluded.updated_at >= ${progressPhotos.updatedAt}`,
+        });
+      break;
+    }
+
+    case "exercises": {
+      const r = mutation.record;
+      await db
+        .insert(exercises)
+        .values({
+          id: r.id,
+          updatedAt: new Date(r.updatedAt),
+          deletedAt: toDateOrNull(r.deletedAt),
+          name: r.name,
+          muscleGroup: r.muscleGroup,
+          equipment: r.equipment,
+          isCompound: r.isCompound,
+          notes: r.notes,
+          externalId: r.externalId,
+        })
+        .onConflictDoUpdate({
+          target: exercises.id,
+          set: {
+            updatedAt: sql`excluded.updated_at`,
+            deletedAt: sql`excluded.deleted_at`,
+            name: sql`excluded.name`,
+            muscleGroup: sql`excluded.muscle_group`,
+            equipment: sql`excluded.equipment`,
+            isCompound: sql`excluded.is_compound`,
+            notes: sql`excluded.notes`,
+            externalId: sql`excluded.external_id`,
+          },
+          setWhere: sql`excluded.updated_at >= ${exercises.updatedAt}`,
+        });
+      break;
+    }
+
+    case "workoutTemplates": {
+      const r = mutation.record;
+      await db
+        .insert(workoutTemplates)
+        .values({
+          id: r.id,
+          updatedAt: new Date(r.updatedAt),
+          deletedAt: toDateOrNull(r.deletedAt),
+          name: r.name,
+          description: r.description,
+          dayType: r.dayType,
+          sortOrder: r.sortOrder,
+        })
+        .onConflictDoUpdate({
+          target: workoutTemplates.id,
+          set: {
+            updatedAt: sql`excluded.updated_at`,
+            deletedAt: sql`excluded.deleted_at`,
+            name: sql`excluded.name`,
+            description: sql`excluded.description`,
+            dayType: sql`excluded.day_type`,
+            sortOrder: sql`excluded.sort_order`,
+          },
+          setWhere: sql`excluded.updated_at >= ${workoutTemplates.updatedAt}`,
+        });
+      break;
+    }
+
+    case "workoutTemplateExercises": {
+      const r = mutation.record;
+      await db
+        .insert(workoutTemplateExercises)
+        .values({
+          id: r.id,
+          updatedAt: new Date(r.updatedAt),
+          deletedAt: toDateOrNull(r.deletedAt),
+          templateId: r.templateId,
+          exerciseId: r.exerciseId,
+          sortOrder: r.sortOrder,
+          targetSets: r.targetSets,
+          targetRepsMin: r.targetRepsMin,
+          targetRepsMax: r.targetRepsMax,
+          restSeconds: r.restSeconds,
+          notes: r.notes,
+        })
+        .onConflictDoUpdate({
+          target: workoutTemplateExercises.id,
+          set: {
+            updatedAt: sql`excluded.updated_at`,
+            deletedAt: sql`excluded.deleted_at`,
+            templateId: sql`excluded.template_id`,
+            exerciseId: sql`excluded.exercise_id`,
+            sortOrder: sql`excluded.sort_order`,
+            targetSets: sql`excluded.target_sets`,
+            targetRepsMin: sql`excluded.target_reps_min`,
+            targetRepsMax: sql`excluded.target_reps_max`,
+            restSeconds: sql`excluded.rest_seconds`,
+            notes: sql`excluded.notes`,
+          },
+          setWhere: sql`excluded.updated_at >= ${workoutTemplateExercises.updatedAt}`,
+        });
+      break;
+    }
+
+    case "workouts": {
+      const r = mutation.record;
+      await db
+        .insert(workouts)
+        .values({
+          id: r.id,
+          updatedAt: new Date(r.updatedAt),
+          deletedAt: toDateOrNull(r.deletedAt),
+          date: r.date,
+          templateId: r.templateId,
+          name: r.name,
+          startedAt: toDateOrNull(r.startedAt),
+          endedAt: toDateOrNull(r.endedAt),
+          durationMinutes: r.durationMinutes,
+          totalVolumeKg: r.totalVolumeKg,
+          notes: r.notes,
+          externalId: r.externalId,
+          externalSource: r.externalSource,
+        })
+        .onConflictDoUpdate({
+          target: workouts.id,
+          set: {
+            updatedAt: sql`excluded.updated_at`,
+            deletedAt: sql`excluded.deleted_at`,
+            date: sql`excluded.date`,
+            templateId: sql`excluded.template_id`,
+            name: sql`excluded.name`,
+            startedAt: sql`excluded.started_at`,
+            endedAt: sql`excluded.ended_at`,
+            durationMinutes: sql`excluded.duration_minutes`,
+            totalVolumeKg: sql`excluded.total_volume_kg`,
+            notes: sql`excluded.notes`,
+            externalId: sql`excluded.external_id`,
+            externalSource: sql`excluded.external_source`,
+          },
+          setWhere: sql`excluded.updated_at >= ${workouts.updatedAt}`,
+        });
+      break;
+    }
+
+    case "workoutSets": {
+      const r = mutation.record;
+      await db
+        .insert(workoutSets)
+        .values({
+          id: r.id,
+          updatedAt: new Date(r.updatedAt),
+          deletedAt: toDateOrNull(r.deletedAt),
+          workoutId: r.workoutId,
+          exerciseId: r.exerciseId,
+          setIndex: r.setIndex,
+          setType: r.setType,
+          weightKg: r.weightKg,
+          reps: r.reps,
+          rpe: r.rpe,
+          rir: r.rir,
+          isCompleted: r.isCompleted,
+          notes: r.notes,
+        })
+        .onConflictDoUpdate({
+          target: workoutSets.id,
+          set: {
+            updatedAt: sql`excluded.updated_at`,
+            deletedAt: sql`excluded.deleted_at`,
+            workoutId: sql`excluded.workout_id`,
+            exerciseId: sql`excluded.exercise_id`,
+            setIndex: sql`excluded.set_index`,
+            setType: sql`excluded.set_type`,
+            weightKg: sql`excluded.weight_kg`,
+            reps: sql`excluded.reps`,
+            rpe: sql`excluded.rpe`,
+            rir: sql`excluded.rir`,
+            isCompleted: sql`excluded.is_completed`,
+            notes: sql`excluded.notes`,
+          },
+          setWhere: sql`excluded.updated_at >= ${workoutSets.updatedAt}`,
+        });
+      break;
+    }
   }
 }
 
@@ -721,6 +1049,12 @@ export async function POST(request: Request) {
       shoppingRows,
       bodyMetricRows,
       dailyCheckinRows,
+      progressPhotoRows,
+      exerciseRows,
+      templateRows,
+      templateExerciseRows,
+      workoutRows,
+      workoutSetRows,
     ] = await Promise.all([
       sinceDate
         ? db
@@ -773,6 +1107,36 @@ export async function POST(request: Request) {
             .from(dailyCheckins)
             .where(gt(dailyCheckins.updatedAt, sinceDate))
         : db.select().from(dailyCheckins),
+      sinceDate
+        ? db
+            .select()
+            .from(progressPhotos)
+            .where(gt(progressPhotos.updatedAt, sinceDate))
+        : db.select().from(progressPhotos),
+      sinceDate
+        ? db.select().from(exercises).where(gt(exercises.updatedAt, sinceDate))
+        : db.select().from(exercises),
+      sinceDate
+        ? db
+            .select()
+            .from(workoutTemplates)
+            .where(gt(workoutTemplates.updatedAt, sinceDate))
+        : db.select().from(workoutTemplates),
+      sinceDate
+        ? db
+            .select()
+            .from(workoutTemplateExercises)
+            .where(gt(workoutTemplateExercises.updatedAt, sinceDate))
+        : db.select().from(workoutTemplateExercises),
+      sinceDate
+        ? db.select().from(workouts).where(gt(workouts.updatedAt, sinceDate))
+        : db.select().from(workouts),
+      sinceDate
+        ? db
+            .select()
+            .from(workoutSets)
+            .where(gt(workoutSets.updatedAt, sinceDate))
+        : db.select().from(workoutSets),
     ]);
 
     const serializeDates = <T extends { updatedAt: Date; deletedAt: Date | null }>(
@@ -805,6 +1169,18 @@ export async function POST(request: Request) {
         shoppingListItems: serializeDates(shoppingRows),
         bodyMetrics: serializeDates(bodyMetricRows),
         dailyCheckins: serializeDates(dailyCheckinRows),
+        progressPhotos: serializeDates(progressPhotoRows),
+        exercises: serializeDates(exerciseRows),
+        workoutTemplates: serializeDates(templateRows),
+        workoutTemplateExercises: serializeDates(templateExerciseRows),
+        workouts: workoutRows.map((row) => ({
+          ...row,
+          updatedAt: row.updatedAt.toISOString(),
+          deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
+          startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+          endedAt: row.endedAt ? row.endedAt.toISOString() : null,
+        })),
+        workoutSets: serializeDates(workoutSetRows),
       },
     });
   } catch (error) {

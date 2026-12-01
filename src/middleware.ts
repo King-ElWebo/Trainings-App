@@ -4,6 +4,9 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 const PUBLIC_EXACT_PATHS = new Set([
   "/login",
   "/api/auth/login",
+  "/api/wearables/health",
+  "/api/wearables/strava/webhook",
+  "/api/mcp",
   "/manifest.webmanifest",
   "/sw.js",
   "/favicon.ico",

@@ -25,6 +25,31 @@ export function getTodayDateString(): string {
 }
 
 /**
+ * Liefert das aktuelle Datum (`YYYY-MM-DD`) in einer expliziten IANA-Zeitzone
+ * (Default: `Europe/Vienna`) – wichtig für Serverless-Funktionen auf UTC-Hosts.
+ */
+export function getTodayDateInTimeZone(
+  timeZone: string = "Europe/Vienna",
+  referenceDate: Date = new Date(),
+): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(referenceDate);
+
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  const day = parts.find((p) => p.type === "day")?.value;
+
+  if (!year || !month || !day) {
+    return toLocalDateString(referenceDate);
+  }
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Parst einen `YYYY-MM-DD`-String sicher als lokales Datum (12:00 Uhr mittags,
  * damit Sommer-/Winterzeitumstellungen keinen Tagessprung verursachen).
  */
@@ -79,4 +104,18 @@ export function formatLocalDateLong(dateStr: string): string {
     month: "long",
     year: "numeric",
   }).format(date);
+}
+
+/**
+ * Erzeugt für tages-eindeutige Tabellen (`dailyState`, `dailyCheckins`) eine
+ * deterministische UUID aus Typ-Präfix und `YYYY-MM-DD`, damit Server & Offline-Geräte
+ * niemals Unique-Date-Kollisionen erzeugen.
+ */
+export function getDeterministicDateRecordId(
+  namespace: "dailyState" | "dailyCheckins",
+  dateStr: string,
+): string {
+  const digits = dateStr.replace(/\D/g, "").padStart(8, "0").slice(0, 8);
+  const tag = namespace === "dailyState" ? "8001" : "8002";
+  return `00000000-0000-4000-${tag}-0000${digits}`;
 }

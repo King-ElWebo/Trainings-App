@@ -5,13 +5,19 @@ import {
   type LocalCategory,
   type LocalDailyCheckin,
   type LocalDailyState,
+  type LocalExercise,
   type LocalFoodLog,
   type LocalProduct,
+  type LocalProgressPhoto,
   type LocalRecipe,
   type LocalRecipeItem,
   type LocalRecordMap,
   type LocalShoppingListItem,
   type LocalUserSettings,
+  type LocalWorkout,
+  type LocalWorkoutSet,
+  type LocalWorkoutTemplate,
+  type LocalWorkoutTemplateExercise,
   type SyncQueueItem,
   type SyncTableName,
 } from "@/db/local";
@@ -43,6 +49,12 @@ interface SyncApiResponse {
     shoppingListItems: LocalShoppingListItem[];
     bodyMetrics: LocalBodyMetric[];
     dailyCheckins: LocalDailyCheckin[];
+    progressPhotos: LocalProgressPhoto[];
+    exercises: LocalExercise[];
+    workoutTemplates: LocalWorkoutTemplate[];
+    workoutTemplateExercises: LocalWorkoutTemplateExercise[];
+    workouts: LocalWorkout[];
+    workoutSets: LocalWorkoutSet[];
   };
   error?: string;
 }
@@ -160,6 +172,15 @@ async function mergePulledChanges(
   await applyTableChanges("shoppingListItems", changes.shoppingListItems);
   await applyTableChanges("bodyMetrics", changes.bodyMetrics);
   await applyTableChanges("dailyCheckins", changes.dailyCheckins);
+  await applyTableChanges("progressPhotos", changes.progressPhotos);
+  await applyTableChanges("exercises", changes.exercises);
+  await applyTableChanges("workoutTemplates", changes.workoutTemplates);
+  await applyTableChanges(
+    "workoutTemplateExercises",
+    changes.workoutTemplateExercises,
+  );
+  await applyTableChanges("workouts", changes.workouts);
+  await applyTableChanges("workoutSets", changes.workoutSets);
 }
 
 async function executeSyncPass(): Promise<void> {
@@ -213,6 +234,12 @@ async function executeSyncPass(): Promise<void> {
         localDb.shoppingListItems,
         localDb.bodyMetrics,
         localDb.dailyCheckins,
+        localDb.progressPhotos,
+        localDb.exercises,
+        localDb.workoutTemplates,
+        localDb.workoutTemplateExercises,
+        localDb.workouts,
+        localDb.workoutSets,
         localDb.syncQueue,
         localDb.syncMeta,
       ],

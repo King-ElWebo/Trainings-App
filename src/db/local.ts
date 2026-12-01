@@ -1,4 +1,5 @@
 import Dexie, { type Table } from "dexie";
+import { getDeterministicDateRecordId } from "@/lib/date";
 import type {
   CalorieMode,
   CategoryType,
@@ -8,7 +9,9 @@ import type {
   MacroTargets,
   MealSlot,
   Micros,
+  PhotoPose,
   ProductSource,
+  SetType,
 } from "@/db/schema";
 
 // ============================================================================
@@ -138,6 +141,66 @@ export interface LocalDailyCheckin extends LocalSyncBase {
   notes: string | null;
 }
 
+export interface LocalProgressPhoto extends LocalSyncBase {
+  date: string;
+  pose: PhotoPose;
+  blobPath: string;
+  notes: string | null;
+}
+
+export interface LocalExercise extends LocalSyncBase {
+  name: string;
+  muscleGroup: string;
+  equipment: string | null;
+  isCompound: boolean;
+  notes: string | null;
+  externalId: string | null;
+}
+
+export interface LocalWorkoutTemplate extends LocalSyncBase {
+  name: string;
+  description: string | null;
+  dayType: DayType;
+  sortOrder: number;
+}
+
+export interface LocalWorkoutTemplateExercise extends LocalSyncBase {
+  templateId: string;
+  exerciseId: string;
+  sortOrder: number;
+  targetSets: number;
+  targetRepsMin: number;
+  targetRepsMax: number;
+  restSeconds: number;
+  notes: string | null;
+}
+
+export interface LocalWorkout extends LocalSyncBase {
+  date: string;
+  templateId: string | null;
+  name: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  durationMinutes: number | null;
+  totalVolumeKg: number | null;
+  notes: string | null;
+  externalId: string | null;
+  externalSource: string | null;
+}
+
+export interface LocalWorkoutSet extends LocalSyncBase {
+  workoutId: string;
+  exerciseId: string;
+  setIndex: number;
+  setType: SetType;
+  weightKg: number;
+  reps: number;
+  rpe: number | null;
+  rir: number | null;
+  isCompleted: boolean;
+  notes: string | null;
+}
+
 export type SyncTableName =
   | "userSettings"
   | "dailyState"
@@ -148,7 +211,13 @@ export type SyncTableName =
   | "foodLogs"
   | "shoppingListItems"
   | "bodyMetrics"
-  | "dailyCheckins";
+  | "dailyCheckins"
+  | "progressPhotos"
+  | "exercises"
+  | "workoutTemplates"
+  | "workoutTemplateExercises"
+  | "workouts"
+  | "workoutSets";
 
 export interface LocalRecordMap {
   userSettings: LocalUserSettings;
@@ -161,6 +230,12 @@ export interface LocalRecordMap {
   shoppingListItems: LocalShoppingListItem;
   bodyMetrics: LocalBodyMetric;
   dailyCheckins: LocalDailyCheckin;
+  progressPhotos: LocalProgressPhoto;
+  exercises: LocalExercise;
+  workoutTemplates: LocalWorkoutTemplate;
+  workoutTemplateExercises: LocalWorkoutTemplateExercise;
+  workouts: LocalWorkout;
+  workoutSets: LocalWorkoutSet;
 }
 
 export interface SyncQueueItem {
@@ -185,6 +260,15 @@ export const DEFAULT_MACRO_TARGETS: MacroTargets = {
   fatG: 70,
 };
 
+export const DEFAULT_DAY_TYPE_TARGETS: Required<
+  Pick<DayTypeTargets, "rest" | "strength" | "cardio" | "match">
+> = {
+  rest: { kcal: 2100, proteinG: 180, carbsG: 180, fatG: 70 },
+  strength: { kcal: 2500, proteinG: 185, carbsG: 280, fatG: 70 },
+  cardio: { kcal: 2700, proteinG: 175, carbsG: 345, fatG: 65 },
+  match: { kcal: 3000, proteinG: 175, carbsG: 420, fatG: 65 },
+};
+
 export const DEFAULT_MICRO_TARGETS: Required<Micros> = {
   magnesiumMg: 400,
   zincMg: 14,
@@ -197,22 +281,10 @@ export const DEFAULT_MICRO_TARGETS: Required<Micros> = {
   omega3G: 2,
 };
 
-/**
- * Erzeugt für tages-eindeutige Tabellen (`dailyState`, `dailyCheckins`) eine
- * deterministische UUID aus Typ-Präfix und `YYYY-MM-DD`, damit Offline-Geräte
- * niemals Unique-Date-Kollisionen erzeugen.
- */
-export function getDeterministicDateRecordId(
-  namespace: "dailyState" | "dailyCheckins",
-  dateStr: string,
-): string {
-  const digits = dateStr.replace(/\D/g, "").padStart(8, "0").slice(0, 8);
-  const tag = namespace === "dailyState" ? "8001" : "8002";
-  return `00000000-0000-4000-${tag}-0000${digits}`;
-}
+export { getDeterministicDateRecordId };
 
 // ============================================================================
-// Dexie-Datenbank-Definition (Version 2: 10 Sync-Tabellen)
+// Dexie-Datenbank-Definition (Version 3: Alle 16 Sync-Tabellen)
 // ============================================================================
 
 class FitLocalDatabase extends Dexie {
@@ -226,6 +298,12 @@ class FitLocalDatabase extends Dexie {
   shoppingListItems!: Table<LocalShoppingListItem, string>;
   bodyMetrics!: Table<LocalBodyMetric, string>;
   dailyCheckins!: Table<LocalDailyCheckin, string>;
+  progressPhotos!: Table<LocalProgressPhoto, string>;
+  exercises!: Table<LocalExercise, string>;
+  workoutTemplates!: Table<LocalWorkoutTemplate, string>;
+  workoutTemplateExercises!: Table<LocalWorkoutTemplateExercise, string>;
+  workouts!: Table<LocalWorkout, string>;
+  workoutSets!: Table<LocalWorkoutSet, string>;
   syncQueue!: Table<SyncQueueItem, number>;
   syncMeta!: Table<SyncMetaItem, string>;
 
@@ -255,6 +333,30 @@ class FitLocalDatabase extends Dexie {
         "id, isChecked, productId, recipeId, updatedAt, deletedAt",
       bodyMetrics: "id, date, updatedAt, deletedAt",
       dailyCheckins: "id, date, updatedAt, deletedAt",
+      syncQueue: "++queueId, table, recordId, [table+recordId], createdAt",
+      syncMeta: "key",
+    });
+
+    this.version(3).stores({
+      userSettings: "id, updatedAt, deletedAt",
+      dailyState: "id, date, updatedAt, deletedAt",
+      categories: "id, type, sortOrder, updatedAt, deletedAt",
+      products: "id, barcode, name, categoryId, isFavorite, updatedAt, deletedAt",
+      recipes: "id, name, categoryId, isFavorite, updatedAt, deletedAt",
+      recipeItems: "id, recipeId, productId, sortOrder, updatedAt, deletedAt",
+      foodLogs:
+        "id, date, mealSlot, [date+mealSlot], productId, recipeId, mealGroupId, updatedAt, deletedAt",
+      shoppingListItems:
+        "id, isChecked, productId, recipeId, updatedAt, deletedAt",
+      bodyMetrics: "id, date, updatedAt, deletedAt",
+      dailyCheckins: "id, date, updatedAt, deletedAt",
+      progressPhotos: "id, date, pose, updatedAt, deletedAt",
+      exercises: "id, name, muscleGroup, updatedAt, deletedAt",
+      workoutTemplates: "id, sortOrder, updatedAt, deletedAt",
+      workoutTemplateExercises:
+        "id, templateId, exerciseId, sortOrder, updatedAt, deletedAt",
+      workouts: "id, date, templateId, updatedAt, deletedAt",
+      workoutSets: "id, workoutId, exerciseId, setIndex, updatedAt, deletedAt",
       syncQueue: "++queueId, table, recordId, [table+recordId], createdAt",
       syncMeta: "key",
     });
@@ -313,6 +415,27 @@ export function getLocalTable<T extends SyncTableName>(
         LocalRecordMap[T],
         string
       >;
+    case "progressPhotos":
+      return localDb.progressPhotos as unknown as Table<
+        LocalRecordMap[T],
+        string
+      >;
+    case "exercises":
+      return localDb.exercises as unknown as Table<LocalRecordMap[T], string>;
+    case "workoutTemplates":
+      return localDb.workoutTemplates as unknown as Table<
+        LocalRecordMap[T],
+        string
+      >;
+    case "workoutTemplateExercises":
+      return localDb.workoutTemplateExercises as unknown as Table<
+        LocalRecordMap[T],
+        string
+      >;
+    case "workouts":
+      return localDb.workouts as unknown as Table<LocalRecordMap[T], string>;
+    case "workoutSets":
+      return localDb.workoutSets as unknown as Table<LocalRecordMap[T], string>;
   }
 }
 
@@ -342,7 +465,7 @@ export async function upsertLocalRecord<T extends SyncTableName>(
 
 /**
  * Atomarer Batch-Upsert mehrerer Datensätze einer Tabelle inkl. Outbox-Queue
- * in einer einzigen Dexie-Transaktion (z. B. Rezept-Logging oder Einkaufsliste).
+ * in einer einzigen Dexie-Transaktion.
  */
 export async function upsertLocalRecordsBatch<T extends SyncTableName>(
   table: T,
@@ -458,7 +581,7 @@ export async function ensureDefaultUserSettings(): Promise<LocalUserSettings> {
     deletedAt: null,
     calorieMode: "fixed",
     fixedTargets: { ...DEFAULT_MACRO_TARGETS },
-    dayTypeTargets: {},
+    dayTypeTargets: { ...DEFAULT_DAY_TYPE_TARGETS },
     activityBurnFactor: 0.75,
     plannedRestWeekdays: [],
     microTargets: { ...DEFAULT_MICRO_TARGETS },

@@ -17,7 +17,15 @@ import {
 
 export type CalorieMode = "fixed" | "day_type" | "activity_adaptive";
 
-export type DayType = "training" | "rest" | "high_carb" | "low_carb" | "refeed";
+export type DayType =
+  | "rest"
+  | "strength"
+  | "cardio"
+  | "match"
+  | "training"
+  | "high_carb"
+  | "low_carb"
+  | "refeed";
 
 export interface MacroTargets {
   kcal: number;
